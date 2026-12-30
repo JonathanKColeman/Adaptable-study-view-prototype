@@ -1,6 +1,3 @@
-// Minimal mock of the Figma Plugin API used by the generator, with a simple
-// auto layout engine. It enforces a few rules that the real API enforces, so
-// that ordering mistakes are caught before running inside Figma.
 'use strict';
 
 let NEXT_ID = 1;
@@ -88,7 +85,6 @@ class BaseNode {
     const parentAL = this.parent && this.parent.layoutMode && this.parent.layoutMode !== 'NONE';
     if (v === 'FILL' && !parentAL) throw new Error('FILL needs an auto layout parent: ' + this.name);
     if (v === 'FILL' && parentAL) {
-      // Real Figma refuses FILL on the primary axis when the parent hugs along that axis.
       const pr = this.parent;
       const parentAxisSizing = axis === 'h' ? pr._lsh : pr._lsv;
       const primary = (pr.layoutMode === 'HORIZONTAL') === (axis === 'h');
@@ -129,7 +125,6 @@ class ContainerNode extends BaseNode {
   get paddingLeft() { return this._pl; } set paddingLeft(v) { this._pl = v; DIRTY = true; }
   appendChild(c) {
     if (c.parent) c.parent.children.splice(c.parent.children.indexOf(c), 1);
-    // a node keeps its sizing; auto-layout children default to FIXED/HUG semantics
     this.children.push(c); c.parent = this; DIRTY = true;
     if (c._layoutPositioning === 'ABSOLUTE' && !(this.layoutMode && this.layoutMode !== 'NONE')) c._layoutPositioning = 'AUTO';
   }
@@ -207,7 +202,6 @@ class PageNode extends ContainerNode {
 }
 class DocumentNode extends ContainerNode { constructor() { super('DOCUMENT'); } }
 
-// ---------------------------------------------------------------- layout ---
 function textMeasure(t, availW) {
   const size = t.fontSize;
   const lhv = t.lineHeight.unit === 'PIXELS' ? t.lineHeight.value : size * 1.21;
@@ -216,7 +210,6 @@ function textMeasure(t, availW) {
   if (t.textAutoResize === 'HEIGHT' || t._lsh === 'FILL') {
     const w = availW !== undefined ? availW : t._w;
     const perLine = Math.max(1, Math.floor(w / charW));
-    // greedy word wrap
     const words = String(t.characters).split(/\s+/);
     let lines = 1, cur = 0;
     for (const wd of words) {
@@ -230,7 +223,6 @@ function textMeasure(t, availW) {
 function isAL(n) { return n.layoutMode && n.layoutMode !== 'NONE'; }
 function flowChildren(n) { return (n.children || []).filter(c => c.visible && c._layoutPositioning !== 'ABSOLUTE'); }
 
-// returns intrinsic size given an imposed width (or undefined)
 function measure(n, imposedW, imposedH) {
   if (n.type === 'TEXT') {
     const m = textMeasure(n, imposedW);
@@ -256,7 +248,6 @@ function measure(n, imposedW, imposedH) {
   else if (n._lsh === 'FIXED') W = resolveBound(n, 'width', n._w);
   const kids = flowChildren(n);
   if (!horiz) {
-    // vertical: widths first
     let maxW = 0, sumH = 0;
     for (const c of kids) {
       let cw;
@@ -273,7 +264,6 @@ function measure(n, imposedW, imposedH) {
     if (imposedH !== undefined) H = imposedH; else if (n._lsv === 'FIXED') H = n._h;
     else if (typeof n.minHeight === 'number' && H < n.minHeight) H = n.minHeight;
     n._w = W; n._h = H;
-    // positions
     let y = pt;
     for (const c of kids) {
       let x = pl;
@@ -314,7 +304,6 @@ function measure(n, imposedW, imposedH) {
       c._x = x; c._y = y; x += c._w + sbGap;
     }
   }
-  // absolute children
   for (const c of n.children || []) {
     if (c._layoutPositioning === 'ABSOLUTE') {
       if (c.constraints && c.constraints.horizontal === 'STRETCH') measure(c, n._w, c.constraints.vertical === 'STRETCH' ? n._h : undefined);
@@ -330,7 +319,6 @@ function layoutAll() {
   DIRTY = false;
 }
 
-// ------------------------------------------------------------ validation ---
 function validateData(d, ctxName) {
   if (!d || !d.type) throw new Error('variable data without type in ' + ctxName);
   if (d.type === 'VARIABLE_ALIAS') { if (!VARIABLES.has(d.value.id)) throw new Error('alias to unknown variable'); return VARIABLES.get(d.value.id).resolvedType; }
@@ -354,15 +342,12 @@ function validateActions(acts, node) {
       const t = validateData(a.variableValue, node.name);
       if (t !== v.resolvedType) throw new Error('SET_VARIABLE type mismatch ' + v.name + ' ' + t);
     } else if (a.type === 'CONDITIONAL') {
-      // Figma conditionals are if/else only: tested in the prototype viewer, a second block runs as
-      // "else" whatever its condition, and later blocks never run. Refuse anything else here.
       const bl = a.conditionalBlocks;
       if (!bl.length || bl.length > 2) throw new Error('conditional with ' + bl.length + ' blocks on ' + node.name + ' (Figma supports if/else only)');
       if (!bl[0].condition) throw new Error('conditional without an if condition on ' + node.name);
       if (bl.length === 2 && bl[1].condition) throw new Error('second conditional block has a condition on ' + node.name + ' (Figma treats it as else)');
       bl.forEach((b) => {
         if (b.condition) { if (validateData(b.condition, node.name) !== 'BOOLEAN') throw new Error('condition not boolean'); }
-        // The Plugin API refuses a conditional inside a conditional block (seen when building 1.0.1).
         if (b.actions.some((x) => x.type === 'CONDITIONAL')) throw new Error('Property "reactions" failed validation: nested conditional on ' + node.name);
         validateActions(b.actions, node);
       });
@@ -391,7 +376,6 @@ function validateReactions(r, node) {
   }
 }
 
-// ------------------------------------------------------------- the API ----
 function makeFigma() {
   NEXT_ID = 1; DIRTY = true; LOADED_FONTS.clear(); VARIABLES.clear(); COLLECTIONS.clear();
   ROOT = new DocumentNode();

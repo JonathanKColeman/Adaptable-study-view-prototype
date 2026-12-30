@@ -8,7 +8,7 @@ The prototype is not drawn by hand. A Figma plugin builds the whole prototype fr
 - **F:** a fixed simplified page;
 - **C:** a customisable page that starts with exactly the same layout as F.
 
-This is the plugin exactly as used in the study (build 1.0.5).
+This is build 1.0.5 of the plugin, as used in the study, with the code comments removed. Removing them changed nothing else: compiling the original and this version with comments stripped gives identical output.
 
 The code was written with AI assistance (Claude, by Anthropic). The tests below check what it does.
 

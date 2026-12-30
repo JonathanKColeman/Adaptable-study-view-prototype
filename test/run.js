@@ -1,5 +1,3 @@
-// Runs the compiled generator against the mock Figma API, then simulates the
-// prototype interactions and checks the study requirements.
 'use strict';
 const fs = require('fs');
 const vm = require('vm');
@@ -47,7 +45,6 @@ function runActions(acts, store, sim) {
   for (const a of acts) {
     if (a.type === 'SET_VARIABLE') store.set(a.variableId, evalData(a.variableValue, store));
     else if (a.type === 'CONDITIONAL') {
-      // if/else, as in Figma: the first block runs when its condition is true, otherwise the second
       const [ifBlock, elseBlock] = a.conditionalBlocks;
       if (evalData(ifBlock.condition, store) === true) runActions(ifBlock.actions, store, sim);
       else if (elseBlock) runActions(elseBlock.actions, store, sim);
@@ -62,7 +59,6 @@ function shown(n) { let p = n; while (p && p.type !== 'PAGE') { if (!p.visible) 
 function reactive(frame) { return frame.findAll(n => n.reactions && n.reactions.length); }
 
 (async () => {
-  // ----------------------------------------------------------- build ----
   const { figma, ctx } = await build();
   ok('Generator completes on the mock API', figma._closed && figma._closed.startsWith('Prototype built'), figma._closed);
   const G = (name) => vm.runInContext(name, ctx);
@@ -71,7 +67,6 @@ function reactive(frame) { return frame.findAll(n => n.reactions && n.reactions.
   ok('No builder warnings', WARN.length === 0, WARN.join(' | '));
   const { figma: f2, ctx: ctx2 } = await build({ noItalic: true });
   ok('Generator still completes without Inter Italic', f2._closed.startsWith('Prototype built') && vm.runInContext('WARN', ctx2).length === 1, f2._closed);
-  // Starter plan: interactions with several actions or conditions are refused by Figma
   {
     global.__STARTER = true;
     const { figma: fs1, ctx: cs1 } = await build();
@@ -84,7 +79,6 @@ function reactive(frame) { return frame.findAll(n => n.reactions && n.reactions.
     const notice = protoS.children.some(n => n.name === 'Incomplete build notice');
     ok('Starter plan: the build is reported as incomplete, tiles still open their frames and a notice is placed on the canvas', fs1._closed.startsWith('Incomplete build') && navOnly && notice && vm.runInContext('PLAN_BLOCKED', cs1) === true, fs1._closed);
   }
-  // rebuild in the same file must not duplicate pages
   const { figma: f3, ctx: ctx3 } = await build();
   const root = M.getRoot();
   const proto = root.children.filter(p => p.name === 'Prototype')[0];
@@ -103,7 +97,6 @@ function reactive(frame) { return frame.findAll(n => n.reactions && n.reactions.
   const key2id = {}; for (const [k] of VAR_DEFS) key2id[k] = Vb[k].id;
   const val = (store, k) => store.get(key2id[k]);
 
-  // ---------------------------------------------- reaction targets -----
   let badTargets = [];
   for (const fr of frames) for (const n of reactive(fr)) {
     const walk = (acts) => { for (const a of acts) {
@@ -119,7 +112,6 @@ function reactive(frame) { return frame.findAll(n => n.reactions && n.reactions.
   }
   ok('Every navigation goes to a top-level frame on the same page and every scroll stays in its own frame', badTargets.length === 0, badTargets.slice(0, 5).join('; '));
 
-  // O and F are fixed: no variable bindings
   for (const fr of frames) {
     if (/ · [OF]$/.test(fr.name)) {
       const bound = fr.findAll(n => Object.keys(n.boundVariables || {}).length > 0).filter(n => !(n.type === 'INSTANCE'));
@@ -129,7 +121,6 @@ function reactive(frame) { return frame.findAll(n => n.reactions && n.reactions.
     }
   }
 
-  // ------------------------------------------------------ simulator ----
   const launcher = frameByName.get('Start screen');
   function newSim() {
     const store = new Map(defaults);
@@ -183,13 +174,11 @@ function reactive(frame) { return frame.findAll(n => n.reactions && n.reactions.
     const sections = cf.findAll(n => /^Section \d$/.test(n.name) || n.name === 'References').filter(n => n.parent.name === 'Reading column');
     const focusTop = cf.findOne(n => n.name === 'Section Focus bar (top)');
 
-    // fresh start from the launcher
     let sim = newSim();
-    sim.store.set(key2id.fsBody, 24); // dirty state before launch
+    sim.store.set(key2id.fsBody, 24);
     click(sim, tile);
     ok(pkey + ' C: launcher opens the frame with every setting at its starting value', sim.frame === cf && sameAsDefaults(sim.store) && val(sim.store, 'panelOpen') === true);
 
-    // each control changes only its own settings
     const groups = {
       text: ['fsBody', 'fsH1', 'fsH2', 'fsSmall', 'lhBody', 'lhH1', 'lhH2', 'lhSmall', 'paraGap', 'secGap', 'lblTS', ...TS.map(s => 'selTS' + s)],
       spacing: ['ratio', 'lhBody', 'lhSmall', 'lblLS', ...LS.map(x => 'selLS' + x.toFixed(1))],
@@ -204,19 +193,16 @@ function reactive(frame) { return frame.findAll(n => n.reactions && n.reactions.
       if (ch.length) leak.push(label + ': ' + ch.join(','));
       const inv = invariants(sim.store); if (inv.length) leak.push(label + ' invariant ' + inv.join(','));
     };
-    // set a non-default combination first so preservation is tested
     click(sim, chips('Wide')); click(sim, chips('2.0'));
     for (const s of TS) tryControl(chips(String(s)), groups.text, 'text ' + s);
     for (const x of LS) tryControl(chips(x.toFixed(1)), groups.spacing, 'spacing ' + x);
     for (const w of WIDTHS) tryControl(chips(w.label), groups.width, 'width ' + w.label);
     ok(pkey + ' C: text size, line spacing and width each change only their own settings', leak.length === 0, leak.slice(0, 4).join(' | '));
-    // values reachable
     let reach = [];
     for (const s of TS) { click(sim, chips(String(s))); if (val(sim.store, 'fsBody') !== s) reach.push('size ' + s); }
     for (const x of LS) { click(sim, chips(x.toFixed(1))); if (val(sim.store, 'ratio') !== x) reach.push('spacing ' + x); }
     ok(pkey + ' C: every listed value can be selected and is shown as current', reach.length === 0, reach.join(', '));
 
-    // element toggles
     let tog = [];
     for (const e of ['Location path', 'Site menu', 'Related information', 'Page footer']) {
       const row = cf.findOne(n => n.name === 'Toggle: ' + e);
@@ -230,10 +216,7 @@ function reactive(frame) { return frame.findAll(n => n.reactions && n.reactions.
     }
     ok(pkey + ' C: each page-element control hides or restores only its own element', tog.length === 0, tog.join('; '));
 
-    // Section Focus
     let foc = [];
-    // Leaving Section Focus and reset return to the page header, which sits at the very top of
-    // the frame, so the view matches the starting view of the condition.
     const pageTop = cf.findOne(n => n.name === 'Header');
     if (!pageTop || !shown(pageTop) || Math.abs(pageTop.absoluteBoundingBox.y - cf.absoluteBoundingBox.y) > 0.01) foc.push('page header is not at the top of the frame');
     const onChip = chips('On'), offChip = chips('Off');
@@ -251,10 +234,8 @@ function reactive(frame) { return frame.findAll(n => n.reactions && n.reactions.
     for (let i = 4; i >= 1; i--) { click(sim, prev); if (val(sim.store, 'focusIndex') !== i) foc.push('prev to ' + i); }
     const goChips = cf.findAll(n => n.parent && n.parent.name === 'Sections' && /^Option: \d$/.test(n.name));
     for (const c of goChips) { const i = +c.name.slice(-1); click(sim, c); if (val(sim.store, 'focusIndex') !== i || !sections[i - 1].visible) foc.push('go to ' + i); }
-    // settings preserved while in focus, and focus preserved while settings change
     click(sim, chips('22')); click(sim, chips('Narrow'));
     if (!(val(sim.store, 'focusOn') && val(sim.store, 'focusIndex') === 5)) foc.push('settings change altered focus');
-    // route back
     click(sim, goChips[2]);
     sim.scrolls = [];
     const fullTop = cf.findOne(n => n.name === 'Button: Show complete passage');
@@ -262,19 +243,16 @@ function reactive(frame) { return frame.findAll(n => n.reactions && n.reactions.
     if (!(sections.every(s => s.visible) && !val(sim.store, 'focusOn'))) foc.push('complete passage not restored');
     if (sim.scrolls[sim.scrolls.length - 1] !== pageTop) foc.push('route back does not return to the top of the page');
     if (val(sim.store, 'fsBody') !== 22 || val(sim.store, 'width') !== 560) foc.push('route back changed settings');
-    // the bottom link works too
     click(sim, onChip); click(sim, next); sim.scrolls = [];
     click(sim, cf.findOne(n => n.name === 'Show complete passage link'));
     if (!(sections.every(s => s.visible)) || sim.scrolls[0] !== pageTop) foc.push('bottom route back');
-    // switching Section Focus off and on again returns to the section that was being read
     click(sim, onChip); click(sim, goChips[3]); click(sim, offChip); click(sim, onChip);
     if (!(val(sim.store, 'focusIndex') === 4 && sections[3].visible && sections.filter(s => s.visible).length === 1)) foc.push('Off then On does not return to section 4');
     click(sim, offChip);
     ok(pkey + ' C: Section Focus starts off, shows one section with its position, reaches every section in both directions and returns to the complete passage', foc.length === 0, foc.join('; '));
 
-    // reset
     let rs = [];
-    click(sim, onChip); click(sim, goChips[3]); // Section Focus on, showing section 4
+    click(sim, onChip); click(sim, goChips[3]);
     const idxBefore = val(sim.store, 'focusIndex');
     click(sim, cf.findOne(n => n.name === 'Toggle: Site menu'));
     click(sim, chips('1.4'));
@@ -292,7 +270,6 @@ function reactive(frame) { return frame.findAll(n => n.reactions && n.reactions.
     if (sim.scrolls.length !== 1) rs.push('reset with focus off should return to the top once');
     ok(pkey + ' C: reset (with confirmation) restores the exact starting values and switches Section Focus off', rs.length === 0, rs.join('; '));
 
-    // panel hide/show changes nothing else
     const before = new Map(sim.store);
     click(sim, cf.findOne(n => n.name === 'Button: Hide'));
     const opener = cf.findOne(n => n.name === 'Show presentation settings');
@@ -301,7 +278,6 @@ function reactive(frame) { return frame.findAll(n => n.reactions && n.reactions.
     const ch = changedKeys(before, sim.store);
     ok(pkey + ' C: hiding and showing the panel changes no reading setting', hiddenOk && ch.length === 0 && shown(panel), ch.join(','));
 
-    // random walk with invariants and geometry
     const clickable = () => reactive(cf).filter(n => shown(n) && !n.name.startsWith('Button: Return'));
     let rnd = 12345; const rand = (n) => { rnd = (rnd * 1103515245 + 12345) % 2147483648; return rnd % n; };
     let bad = [];
@@ -312,7 +288,6 @@ function reactive(frame) { return frame.findAll(n => n.reactions && n.reactions.
       const inv = invariants(sim.store);
       if (inv.length) { bad.push(n.name + ': ' + inv.join(',')); break; }
       if (i % 50 === 0) {
-        // geometry in the mock layout engine
         const col = cf.findOne(x => x.name === 'Reading column');
         const cb = col.absoluteBoundingBox, fb = cf.absoluteBoundingBox;
         const cx = cb.x - fb.x;
@@ -323,7 +298,6 @@ function reactive(frame) { return frame.findAll(n => n.reactions && n.reactions.
       }
     }
     ok(pkey + ' C: 3000 random control presses keep every setting consistent and the column clear of the side areas', bad.length === 0, bad.slice(0, 3).join(' | '));
-    // after the walk, return to start, then launcher gives fresh defaults
     click(sim, cf.findOne(n => n.name === 'Button: Return to the start screen'));
     const keep = new Map(sim.store);
     click(sim, launcher.findOne(n => n.name === 'Go back to the previous page'));
@@ -332,7 +306,6 @@ function reactive(frame) { return frame.findAll(n => n.reactions && n.reactions.
     click(sim, tile);
     ok(pkey + ' C: starting the condition again from the launcher gives fresh starting values', sim.frame === cf && sameAsDefaults(sim.store) && val(sim.store, 'panelOpen') && !val(sim.store, 'confirmReset'));
 
-    // F and C render identically at the start (mock layout, approximate)
     sim = newSim(); click(sim, tile);
     const contentF = fFrame.findAll(n => n.type === 'TEXT' && n.getPluginData('asv')), contentC = cf.findAll(n => n.type === 'TEXT' && n.getPluginData('asv') && JSON.parse(n.getPluginData('asv')).role === 'content');
     const cF = contentF.filter(n => JSON.parse(n.getPluginData('asv')).role === 'content');
@@ -341,9 +314,6 @@ function reactive(frame) { return frame.findAll(n => n.reactions && n.reactions.
     ok(pkey + ': F and the starting state of C match item by item (mock layout)', cF.length === contentC.length && diffs.length === 0, diffs.slice(0, 2).map(n => n.name).join(', '));
   }
 
-  // ------------------------------------------------ added for build 1.0.0 ----
-  // No setting carries over between passages: change settings in one C frame, return to the start
-  // screen and open every other condition. Each opens with the starting values.
   {
     let carry = [];
     for (const cf of cFrames) {
@@ -366,7 +336,6 @@ function reactive(frame) { return frame.findAll(n => n.reactions && n.reactions.
     ok('No setting carries over: after changes in any C frame, every other tile opens with the starting values', carry.length === 0, carry.slice(0, 4).join(', '));
   }
 
-  // O and F show every section and the references, with no hidden content
   {
     let hid = [];
     for (const fr of frames.filter(f => / · [OF]$/.test(f.name))) {
@@ -376,7 +345,6 @@ function reactive(frame) { return frame.findAll(n => n.reactions && n.reactions.
     ok('O and F frames show all four sections and the references (nothing can be hidden)', hid.length === 0, hid.join(', '));
   }
 
-  // Controls never change the passage content: after random use, every content text matches the source
   {
     let changed = [];
     for (const cf of cFrames) {
@@ -394,9 +362,6 @@ function reactive(frame) { return frame.findAll(n => n.reactions && n.reactions.
     ok('Controls never change the passage content: after 500 random presses, every content text still matches the source', changed.length === 0, changed.join(', '));
   }
 
-  // Every combination of the reading settings (5 sizes x 4 spacings x 3 widths x 16 element states,
-  // 960 per frame) in the mock layout engine: column centred at its width, clear of the panel and the
-  // left rail, every content item inside the column, the Section Focus bar inside the column.
   {
     let bad = [], combos = 0;
     const setv2 = (store, k, v) => store.set(key2id[k], v);
@@ -415,7 +380,6 @@ function reactive(frame) { return frame.findAll(n => n.reactions && n.reactions.
         setv2(store, 'lhBody', s * r); setv2(store, 'lhSmall', d.sm * r); setv2(store, 'lhH1', d.lh1); setv2(store, 'lhH2', d.lh2);
         setv2(store, 'paraGap', d.pg); setv2(store, 'secGap', d.sp); setv2(store, 'ratio', r); setv2(store, 'width', w.w);
         setv2(store, 'el_path', !!(e & 1)); setv2(store, 'el_menu', !!(e & 2)); setv2(store, 'el_info', !!(e & 4)); setv2(store, 'el_footer', !!(e & 8));
-        // Section Focus on, showing section 1, for every second combination, so both states are covered
         const focus = (combos % 2) === 1;
         setv2(store, 'focusOn', focus); setv2(store, 'focusOff', !focus);
         for (let j = 1; j <= 5; j++) setv2(store, 'show' + j, focus ? j === 1 : true);
@@ -444,7 +408,6 @@ function reactive(frame) { return frame.findAll(n => n.reactions && n.reactions.
     ok('Every combination of text size, line spacing, width and page elements (' + combos + ' layouts in the mock engine) keeps the column centred, clear of the panel and rail, with all content and the Section Focus bars inside it', bad.length === 0, bad.slice(0, 4).join(' | '));
   }
 
-  // launcher: every tile goes where it says
   let tiles = [];
   for (const p of PASSAGES) for (const m of ['O', 'F', 'C']) {
     const sim = newSim();
@@ -462,7 +425,6 @@ function reactive(frame) { return frame.findAll(n => n.reactions && n.reactions.
     ok('Launcher: display check and pause screen open and return', a === 'Display check' && b === 'Pause screen');
   }
 
-  // decorative-control check: every C control changes a bound variable or moves the view
   {
     const boundIds = new Set();
     for (const page of root.children) for (const n of page.findAll(() => true)) for (const b of Object.values(n.boundVariables || {})) boundIds.add(b.id);
@@ -474,7 +436,6 @@ function reactive(frame) { return frame.findAll(n => n.reactions && n.reactions.
       if (!nav && ![...ids].some(id => boundIds.has(id))) dec.push(n.name);
     }
     ok('No decorative controls: every control changes something that is displayed or moves the view', dec.length === 0, dec.join(', '));
-    // unused variables
     const used = new Set([...boundIds]);
     const setIds = new Set();
     for (const fr of frames) for (const n of reactive(fr)) { const walk = (acts) => { for (const a of acts) { if (a.type === 'SET_VARIABLE') setIds.add(a.variableId); if (a.type === 'CONDITIONAL') for (const b of a.conditionalBlocks) { if (b.condition) JSON.stringify(b.condition).replace(/VariableID:\d+/g, m => used.add(m)); walk(b.actions); } } }; walk(n.reactions[0].actions); }
@@ -482,7 +443,6 @@ function reactive(frame) { return frame.findAll(n => n.reactions && n.reactions.
     ok('Every variable is used by a layer or an interaction', unusedVars.length === 0, unusedVars.join(', '));
   }
 
-  // content parity directly from the passages
   {
     let par = [];
     for (const p of PASSAGES) {

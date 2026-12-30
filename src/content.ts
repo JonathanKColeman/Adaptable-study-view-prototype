@@ -1,26 +1,19 @@
-// Adaptable Study View: passages and page furniture (materials version 1.1, 24 October 2026).
-// GENERATED FILE. Do not edit by hand. The single source is materials.py, which also produces the
-// participant documents, the Forms set-up sheets, the answer key and the item map, so the wording
-// shown in the prototype cannot drift from the other materials. Text between *asterisks* is set in
-// italics (reference titles).
-
 interface SectionSpec {
   heading: string;
   paragraphs: string[];
-  // index of the paragraph after which the figure is placed (0-based), or -1
   figureAfter: number;
 }
 
 interface PassageSpec {
-  key: string;        // 'PR', 'P1', 'P2', 'P3': the passage IDs used in the forms, keys and exports
-  topic: string;      // 'LIB', 'BEES', 'TIME', 'HEAT': selects the figure drawing
-  code: string;       // label used on the start screen and in frame names
+  key: string;
+  topic: string;
+  code: string;
   title: string;
-  category: string;   // site category shown in the location path and the site menu
-  shortTitle: string; // used in the location path and the site menu
-  sections: SectionSpec[]; // exactly four
+  category: string;
+  shortTitle: string;
+  sections: SectionSpec[];
   figureCaption: string;
-  references: string[];    // exactly three, with *italic* markers
+  references: string[];
 }
 
 const MATERIALS_VERSION = "1.1";
@@ -225,8 +218,6 @@ const PASSAGES: PassageSpec[] = [
   },
 ];
 
-// Static page furniture, identical across passages and conditions. It describes an ordinary
-// general-interest information site, with no course, student or study wording.
 const INFO_PANEL = {"title": "Related information", "groups": [{"heading": "Notices", "items": ["Some pages may be unavailable on Sunday morning for maintenance", "New guides are added each month"]}, {"heading": "In this section", "items": ["Overview of this topic", "Further reading", "Glossary of terms"]}, {"heading": "Help", "items": ["How to use this site", "Accessibility", "Contact us"]}]};
 const FOOTER_LINKS = ["Help and support", "Accessibility statement", "Privacy notice", "Contact us"];
 const FOOTER_NOTE = SITE_NAME + ' · Research prototype';

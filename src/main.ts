@@ -1,34 +1,21 @@
-// Adaptable Study View: Figma prototype generator (development plugin).
-// Builds the research prototype described in the dissertation from one
-// configuration: variables, components, condition frames, prototype
-// interactions and a build report with automatic checks.
-// Content comes from content.ts, which is generated from materials.py
-// (passages for materials version 1.0).
-
 declare const figma: any;
 declare const console: any;
 
-// ---------------------------------------------------------------- settings --
 const BUILD_VERSION = '1.0.5';
-// Participant screens carry no build, version or condition information. The build and the
-// ethics notice appear on the Read me page only.
 
-const FRAME_W = 1440;   // design viewport width (provisional)
-const FRAME_H = 720;    // design viewport height (provisional)
-const GRID_X = 1640;    // canvas spacing between frames
+const FRAME_W = 1440;
+const FRAME_H = 720;
+const GRID_X = 1640;
 const GRID_Y = 960;
 
-const RAIL_X = 32, RAIL_W = 240;            // left rail for restored elements (C)
-const PANEL_X = 1152, PANEL_Y = 72, PANEL_W = 256; // control panel (C), fixed
-const HEADER_H = 56;                         // F and C header height
-const BODY_TOP = 48;                         // space above the reading column (F and C)
-const RAIL_MARGIN = 48;                      // space kept between the left rail and the footer (C)
+const RAIL_X = 32, RAIL_W = 240;
+const PANEL_X = 1152, PANEL_Y = 72, PANEL_W = 256;
+const HEADER_H = 56;
+const BODY_TOP = 48;
+const RAIL_MARGIN = 48;
 
-// Provisional control values. Defaults are marked.
 const TS = [16, 18, 20, 22, 24];
 const TS_DEFAULT = 18;
-// Values that follow the body text size. h1 = title, h2 = section headings, sm = captions and references,
-// pg = gap between paragraphs, sp = space above each section.
 const DERIVED: { [k: number]: { h1: number; lh1: number; h2: number; lh2: number; sm: number; pg: number; sp: number } } = {
   16: { h1: 26, lh1: 33, h2: 20, lh2: 26, sm: 14, pg: 12, sp: 32 },
   18: { h1: 29, lh1: 36, h2: 22, lh2: 29, sm: 15, pg: 14, sp: 36 },
@@ -50,7 +37,6 @@ const ELEMENTS = [
   { key: 'info', label: 'Related information', def: false },
   { key: 'footer', label: 'Page footer', def: false },
 ];
-// Original condition: ordinary information-website values (not chosen to be poor).
 const O_STYLE = { body: 16, lh: 24, h1: 28, lh1: 36, h2: 20, lh2: 28, sm: 14, lhsm: 21, pg: 12, sp: 28, col: 760 };
 
 function round2(x: number) { return Math.round(x * 100) / 100; }
@@ -63,7 +49,6 @@ function fStyle() {
 }
 const F_STYLE = fStyle();
 
-// ------------------------------------------------------------------ colours --
 const COL = {
   text: '#1B1F24', muted: '#4B5563', subtle: '#5F6B7A', border: '#C9D1DB', borderLight: '#E3E7EC', control: '#7A8697',
   navy: '#1F3A5F', page: '#FFFFFF', panelBg: '#F5F7FA', focusBg: '#EEF2F7', oBg: '#F4F5F7',
@@ -76,11 +61,9 @@ function rgb(h: string) {
 }
 function solid(h: string, opacity = 1) { return { type: 'SOLID', color: rgb(h), opacity }; }
 
-// ------------------------------------------------------------------- state --
 const FONT = 'Inter';
 let ITALIC_OK = false;
 const WARN: string[] = [];
-// Warnings grouped by the error message, so that one repeated problem appears once with a count.
 function warnGroups(): { msg: string; count: number; example: string }[] {
   const groups: { [k: string]: { msg: string; count: number; example: string } } = {};
   for (const w of WARN) {
@@ -92,11 +75,10 @@ function warnGroups(): { msg: string; count: number; example: string }[] {
   }
   return Object.keys(groups).map(k => groups[k]);
 }
-const V: any = {};      // variables by key
+const V: any = {};
 let MODE_ID = '';
 let LAUNCHER: any = null;
 
-// --------------------------------------------------------- variable helpers --
 function lit(type: string, value: any) { return { type, resolvedType: type, value }; }
 function num(x: number) { return lit('FLOAT', x); }
 function bool(b: boolean) { return lit('BOOLEAN', b); }
@@ -112,11 +94,6 @@ function lt(a: any, b: any) { return expr('LESS_THAN', [a, b], 'BOOLEAN'); }
 function plus(a: any, b: any) { return expr('ADDITION', [a, b], 'FLOAT'); }
 function minus(a: any, b: any) { return expr('SUBTRACTION', [a, b], 'FLOAT'); }
 function setv(v: any, data: any) { return { type: 'SET_VARIABLE', variableId: v.id, variableValue: data }; }
-// Figma's conditional actions are if/else only, with at most two blocks, and the Plugin API refuses
-// a conditional nested inside another. Testing build 1.0.0 in the prototype viewer showed that a
-// conditional with more than two blocks runs its second block as "else" whatever its condition, so
-// "Next section" from section 4 went to section 3. Section Focus therefore works out the section to
-// show with expressions instead of conditionals (see aStep).
 function cond(blocks: any[]) { return { type: 'CONDITIONAL', conditionalBlocks: blocks }; }
 function scrollTo(node: any) { return { type: 'NODE', destinationId: node.id, navigation: 'SCROLL_TO', transition: null }; }
 function navigateTo(frame: any) {
@@ -124,12 +101,9 @@ function navigateTo(frame: any) {
 }
 function back() { return { type: 'BACK' }; }
 
-// Interactions are collected first and applied after every frame exists, so that
-// actions can refer to layers built later (for example the sections of a passage).
 const PENDING_REACTIONS: { node: any; actions: any }[] = [];
 function onClick(node: any, actions: any[] | (() => any[])) { PENDING_REACTIONS.push({ node, actions }); }
 
-// Variable definitions: key, display name, type, default value.
 const VAR_DEFS: [string, string, string, any][] = [];
 function defineVariables() {
   const d = DERIVED[TS_DEFAULT];
@@ -159,7 +133,6 @@ function defineVariables() {
     ['hasNext', 'Section Focus/Has next', 'BOOLEAN', true],
   );
   for (const s of TS) VAR_DEFS.push(['selTS' + s, 'Selected/Text size ' + s, 'BOOLEAN', s === TS_DEFAULT]);
-  // Figma variable names cannot contain full stops, so 1.4 is written as 140 (per cent).
   for (const r of LS) VAR_DEFS.push(['selLS' + r.toFixed(1), 'Selected/Line spacing ' + Math.round(r * 100), 'BOOLEAN', r === LS_DEFAULT]);
   for (const w of WIDTHS) VAR_DEFS.push(['selW' + w.key, 'Selected/Reading width ' + w.label, 'BOOLEAN', w.key === W_DEFAULT]);
   VAR_DEFS.push(
@@ -174,7 +147,6 @@ function defineVariables() {
   );
 }
 
-// ----------------------------------------------------------------- actions --
 function aTextSize(size: number) {
   const d = DERIVED[size];
   const acts: any[] = [
@@ -214,12 +186,6 @@ function aShowSection(i: number) {
   acts.push(setv(V.hasPrev, bool(i > 1)), setv(V.hasNext, bool(i < 5)));
   return acts;
 }
-// Figma rejects a Scroll to destination that is hidden when the interaction is created,
-// so moving between sections scrolls to the passage title, which is always visible and
-// sits directly above the Section Focus location bar.
-// Shows the section numbered (current index + offset). Every expression reads the index before it
-// changes, and the index itself is written last, so the result is the same whether Figma evaluates
-// the actions one after another or all at once.
 function aStep(offset: number, refs: any) {
   const acts: any[] = [];
   for (let j = 1; j <= 5; j++) acts.push(setv(V['show' + j], eq(alias(V.focusIndex), num(j - offset))));
@@ -230,17 +196,9 @@ function aStep(offset: number, refs: any) {
   acts.push(scrollTo(refs.title));
   return acts;
 }
-// Section Focus on: show the section stored in the index (section 1 at the start, otherwise the
-// section that was being read when Section Focus was last switched off).
 function aFocusOn(refs: any) {
   return [setv(V.focusOn, bool(true)), setv(V.focusOff, bool(false)), setv(V.lblFocus, str('On'))].concat(aStep(0, refs));
 }
-// Leaving Section Focus shows every section again and returns to the top of the page, the
-// view every condition starts with. Testing in Figma showed that a Scroll to action in the
-// same click uses the layout from before the hidden sections reappear, so scrolling straight
-// to the section that was being read lands in the wrong place. The page header never moves,
-// so it is a reliable target. The guard stops "Off" from moving the page when Section Focus
-// is already off.
 function aFocusOff(refs: any) {
   const acts: any[] = [setv(V.focusOn, bool(false)), setv(V.focusOff, bool(true)), setv(V.lblFocus, str('Off'))];
   for (let j = 1; j <= 5; j++) acts.push(setv(V['show' + j], bool(true)));
@@ -250,8 +208,6 @@ function aFocusOff(refs: any) {
 function aGoSection(i: number, refs: any) { return aShowSection(i).concat([scrollTo(refs.title)]); }
 function aPrev(refs: any) { return aStep(-1, refs); }
 function aNext(refs: any) { return aStep(1, refs); }
-// Every variable back to its default. Panel visibility is included only when a
-// condition starts from the start screen.
 function aDefaults(includePanel: boolean) {
   const acts: any[] = [];
   for (const [key, , , def] of VAR_DEFS) {
@@ -262,12 +218,8 @@ function aDefaults(includePanel: boolean) {
   }
   return acts;
 }
-// Reset restores every starting value and returns to the top of the page, so the view is the
-// one the condition started with. The page header is above all settings-dependent content,
-// so the scroll target is correct whatever the settings were.
 function aResetConfirmed(refs: any) { return aDefaults(false).concat([scrollTo(refs.top || refs.title)]); }
 
-// ------------------------------------------------------------- node helpers --
 interface TS_ { size: number; lh?: number; weight?: string; color?: string; align?: string; underline?: boolean }
 function parseItalics(s: string): { text: string; ranges: [number, number][] } {
   const ranges: [number, number][] = [];
@@ -378,10 +330,7 @@ function rect(w: number, h: number, fill: string | null, stroke?: string, radius
   return r;
 }
 
-// ------------------------------------------------------------------ figures --
-// Each figure is a component so that O, F and C show the identical drawing.
 function arrowHead(x: number, y: number, angleDeg: number, size: number, color: string) {
-  // triangle pointing in direction angleDeg (0 = right, 90 = down)
   const a = angleDeg * Math.PI / 180;
   const p1 = [x, y];
   const p2 = [x - size * Math.cos(a) + size * 0.5 * Math.sin(a), y - size * Math.sin(a) - size * 0.5 * Math.cos(a)];
@@ -390,7 +339,6 @@ function arrowHead(x: number, y: number, angleDeg: number, size: number, color: 
   return vec('Arrow head', d, null, 0, color);
 }
 function arcPath(cx: number, cy: number, r: number, a0: number, a1: number) {
-  // approximate circular arc with line segments (angles in degrees, 0 = up, clockwise positive)
   const pts: string[] = [];
   const n = 12;
   for (let k = 0; k <= n; k++) {
@@ -435,13 +383,9 @@ function buildFigureLib() {
   }
   return c;
 }
-// Passage 1. The angle of the straight run on the comb (left) matches the angle between the sun and
-// the food seen from the hive (right). The example angle is the passage's own (60 degrees). No scored
-// question needs the figure: the application item asks about food opposite the sun, which it does not show.
 function buildFigureBees() {
   const c = figureFrame('Figure / Passage 1 / Angle of the straight run', 268);
-  const A = 60, a = A * Math.PI / 180, head = A - 90; // arrow direction in screen degrees (0 = right)
-  // left panel: the comb
+  const A = 60, a = A * Math.PI / 180, head = A - 90;
   place(c, rect(244, 200, COL.amber, COL.borderLight, 6), 16, 44);
   figLabel(c, 'On the comb, inside the hive', 16, 14, { size: 13, weight: 'Semi Bold' });
   const cx = 70, cy = 220, len = 130;
@@ -453,7 +397,6 @@ function buildFigureBees() {
   c.appendChild(vec('Angle', arcPath(cx, cy, 40, 0, A), COL.sun, 2));
   figLabel(c, A + '\u00b0', cx + 18, cy - 68, { size: 13, weight: 'Semi Bold', color: COL.sun });
   figLabel(c, 'Straight run', 150, 188, { size: 12, color: COL.navy, weight: 'Medium' });
-  // right panel: the field seen from above
   place(c, rect(268, 200, COL.green, COL.borderLight, 6), 276, 44);
   figLabel(c, 'In the field, seen from above', 276, 14, { size: 13, weight: 'Semi Bold' });
   const hx = 330, hy = 222, flen = 130;
@@ -471,12 +414,10 @@ function buildFigureBees() {
   figLabel(c, 'Hive', hx - 46, hy - 4, { size: 12, color: COL.text, weight: 'Medium' });
   return c;
 }
-// Passage 2. Local time at places west of London when it is noon in London. The figure shows only
-// places to the west, so it does not answer the application item, which concerns a place to the east.
 function buildFigureTime() {
   const c = figureFrame('Figure / Passage 2 / Longitude and local time', 236);
   figLabel(c, 'Local time when it is 12:00 in London', 20, 14, { size: 13, weight: 'Semi Bold' });
-  const x0 = 500, step = 140, y = 118; // x0 = 0 degrees (London), step px per degree west
+  const x0 = 500, step = 140, y = 118;
   c.appendChild(vec('Longitude line', 'M 56 ' + y + ' L 528 ' + y, COL.figGrid, 2));
   const times = ['12:00', '11:56', '11:52', '11:48'];
   for (let k = 0; k <= 3; k++) {
@@ -491,15 +432,11 @@ function buildFigureTime() {
   const lt = figLabel(c, 'London', x0, y - 34, { size: 12, weight: 'Medium' }); lt.x = x0 - lt.width / 2;
   const wl = figLabel(c, '\u2190 Further west', 56, y - 34, { size: 12, color: COL.muted });
   wl.name = 'Direction label';
-  // bracket for one degree
   c.appendChild(vec('One degree', 'M ' + (x0 - step) + ' 186 L ' + (x0 - step) + ' 194 L ' + x0 + ' 194 L ' + x0 + ' 186', COL.muted, 1.5));
   const nt = figLabel(c, '1 degree of longitude = 4 minutes of local time', x0 - step / 2, 200, { size: 12, color: COL.muted });
-  nt.x = round2(Math.min(x0 - step / 2 - nt.width / 2, 560 - 14 - nt.width)); // keep the note inside the figure
+  nt.x = round2(Math.min(x0 - step / 2 - nt.width / 2, 560 - 14 - nt.width));
   return c;
 }
-// Passage 3. Air temperature along a line from the countryside through a city, following the text:
-// lowest in the countryside, rising across the suburbs, dipping over a large park and peaking in the
-// densest part of the centre. No scored question needs the figure.
 function buildFigureHeat() {
   const c = figureFrame('Figure / Passage 3 / Temperature across a city', 262);
   c.appendChild(vec('Temperature axis', 'M 48 36 L 48 196', COL.figGrid, 1.5));
@@ -509,9 +446,6 @@ function buildFigureHeat() {
   figLabel(c, 'Cooler', 8, 178, { size: 11, color: COL.muted });
   const d = 'M 60 176 L 100 175 L 130 162 L 160 149 L 190 137 L 214 128 L 232 125 L 246 142 L 266 144 L 280 127 L 300 112 L 324 92 L 344 72 L 360 62 L 376 72 L 396 92 L 420 112 L 444 128 L 468 145 L 492 163 L 512 175 L 536 176';
   c.appendChild(vec('Temperature profile', d, COL.figLine, 3));
-  // Zone labels are centred under their part of the profile. Build 1.0.2 let the last two labels
-  // touch ("SuburbsCountryside" in the viewer), so each label is now kept inside the drawing and at
-  // least 12 units from the label to its right.
   const zones: [string, number][] = [['Countryside', 84], ['Suburbs', 178], ['Park', 256], ['Centre', 360], ['Suburbs', 440], ['Countryside', 516]];
   const zl = zones.map(([s, x]) => { const t = figLabel(c, s, x, 204, { size: 12, color: COL.text }); t.x = round2(x - t.width / 2); return t; });
   for (let k = zl.length - 1; k >= 0; k--) {
@@ -526,7 +460,6 @@ function buildFigureHeat() {
   return c;
 }
 
-// --------------------------------------------------------- page furniture --
 function buildOHeader() {
   const c = figma.createComponent();
   c.name = 'Original / Site header';
@@ -605,7 +538,6 @@ function buildFooter() {
   return c;
 }
 
-// --------------------------------------------------------- reading content --
 interface Style { body: number; lh: number; h1: number; lh1: number; h2: number; lh2: number; sm: number; lhsm: number; pg: number; sp: number; col: number }
 interface Refs { column: any; title: any; focusTop: any; focusBottom: any; sections: any[]; contentTexts: any[]; panel?: any; opener?: any; top?: any; rail?: any; footer?: any }
 
@@ -667,7 +599,6 @@ function buildColumn(p: PassageSpec, mode: string, figComp: any, refsOut: Refs) 
   return col;
 }
 
-// ------------------------------------------------------------ C components --
 function smallButton(label: string, o: { w?: number; h?: number; primary?: boolean; size?: number } = {}) {
   const b = Fr('Button: ' + label, {
     dir: 'HORIZONTAL', main: 'CENTER', cross: 'CENTER', pad: [0, 12, 0, 12], h: o.h || 32,
@@ -675,13 +606,9 @@ function smallButton(label: string, o: { w?: number; h?: number; primary?: boole
   });
   if (o.w) { b.resize(o.w, o.h || 32); b.layoutSizingHorizontal = 'FIXED'; }
   add(b, T(label, { size: o.size || 13, weight: 'Medium', color: o.primary ? COL.white : COL.navy }));
-  // Without a set width, the button hugs its label. Setting this explicitly after the label is added
-  // keeps the width correct whether or not the earlier resize switched the frame to a fixed width.
   if (!o.w) b.layoutSizingHorizontal = 'HUG';
   return b;
 }
-// One option button. The selected state is a tinted rectangle with a stronger border,
-// placed behind the single label, so that screen readers hear each label once.
 function chip(label: string, selVar: any, h = 32) {
   const c = Fr('Option: ' + label, { dir: 'HORIZONTAL', main: 'CENTER', cross: 'CENTER', h, fill: COL.white, stroke: COL.control, radius: 6 });
   add(c, T(label, { size: 13, weight: 'Medium', color: COL.navy }));
@@ -735,24 +662,19 @@ function buildPanel(refs: Refs) {
   panel.layoutSizingVertical = 'HUG';
   panel.effects = [{ type: 'DROP_SHADOW', color: { r: 0, g: 0, b: 0, a: 0.06 }, offset: { x: 0, y: 2 }, radius: 8, spread: 0, visible: true, blendMode: 'NORMAL' }];
   bindv(panel, 'visible', V.panelOpen);
-  // header
   const head = add(panel, Fr('Panel header', { dir: 'HORIZONTAL', main: 'SPACE_BETWEEN', cross: 'CENTER' }), { fillW: true });
   add(head, T('Presentation settings', { size: 15, weight: 'Semi Bold', color: COL.text }));
   const hide = add(head, smallButton('Hide', { h: 28 }));
   onClick(hide, [setv(V.panelOpen, bool(false)), setv(V.panelClosed, bool(true))]);
-  // text size
   const g1 = add(panel, Fr('Text size', { dir: 'VERTICAL', gap: 8 }), { fillW: true });
   add(g1, groupHeader('Text size', V.lblTS, TS_DEFAULT + ' px'), { fillW: true });
   chipRow(g1, TS.map(String), TS.map(s => V['selTS' + s]), TS.map(s => aTextSize(s)));
-  // line spacing
   const g2 = add(panel, Fr('Line spacing', { dir: 'VERTICAL', gap: 8 }), { fillW: true });
   add(g2, groupHeader('Line spacing', V.lblLS, LS_DEFAULT.toFixed(1)), { fillW: true });
   chipRow(g2, LS.map(r => r.toFixed(1)), LS.map(r => V['selLS' + r.toFixed(1)]), LS.map(r => aLineSpacing(r)));
-  // width
   const g3 = add(panel, Fr('Reading width', { dir: 'VERTICAL', gap: 8 }), { fillW: true });
   add(g3, groupHeader('Reading width', V.lblW, WIDTHS.filter(w => w.key === W_DEFAULT)[0].label), { fillW: true });
   chipRow(g3, WIDTHS.map(w => w.label), WIDTHS.map(w => V['selW' + w.key]), WIDTHS.map(w => aWidth(w.key)));
-  // elements
   const g4 = add(panel, Fr('Page elements', { dir: 'VERTICAL', gap: 4 }), { fillW: true });
   add(g4, groupHeader('Page elements', null, ''), { fillW: true });
   for (const e of ELEMENTS) {
@@ -761,11 +683,9 @@ function buildPanel(refs: Refs) {
     add(row, T(e.label, { size: 14, color: COL.text }));
     onClick(row, aToggle(e.key));
   }
-  // section focus
   const g5 = add(panel, Fr('Section Focus', { dir: 'VERTICAL', gap: 8 }), { fillW: true });
   add(g5, groupHeader('Section Focus', V.lblFocus, 'Off'), { fillW: true });
   chipRow(g5, ['Off', 'On'], [V.focusOff, V.focusOn], [() => aFocusOff(refs), () => aFocusOn(refs)]);
-  // divider and reset
   add(panel, Fr('Divider', { h: 1, fill: COL.border }), { fillW: true });
   const resetBtn = add(panel, smallButton('Reset to starting layout', { h: 36 }), { fillW: true });
   bindv(resetBtn, 'visible', V.resetIdle);
@@ -787,8 +707,6 @@ function buildPanelOpener() {
   onClick(b, [setv(V.panelOpen, bool(true)), setv(V.panelClosed, bool(false))]);
   return b;
 }
-// The position label is five fixed texts, one per section, each shown only with its section, so
-// no text has to be computed while the prototype runs.
 function posLabelText(size = 14) {
   const f = Fr('Position in passage', { dir: 'HORIZONTAL' });
   for (let j = 1; j <= 5; j++) {
@@ -840,7 +758,6 @@ function buildFocusBottom(refs: Refs, parent: any) {
   return wrap;
 }
 
-// ------------------------------------------------------------------ frames --
 function topFrame(name: string, x: number, y: number, fill = COL.page) {
   const f = figma.createFrame();
   f.name = name;
@@ -879,7 +796,7 @@ function buildSimplified(p: PassageSpec, mode: string, x: number, y: number, com
   page.layoutSizingVertical = 'HUG';
   page.fills = [];
   place(f, page, 0, 0);
-  refs.top = add(page, simplifiedHeader(p, mode), { fillW: true }); // top of the page, never hidden
+  refs.top = add(page, simplifiedHeader(p, mode), { fillW: true });
   const body = Fr('Body', { dir: 'HORIZONTAL', main: 'CENTER', pad: [BODY_TOP, 0, 96, 0] });
   add(page, body, { fillW: true });
   add(body, buildColumn(p, mode, comps.figure, refs));
@@ -894,10 +811,6 @@ function buildSimplified(p: PassageSpec, mode: string, x: number, y: number, com
     const info = comps.info.createInstance(); add(rail, info); bindv(info, 'visible', V.el_info); tag(info, 'optional', { el: 'info' });
     add(page, rail, { abs: { x: RAIL_X, y: HEADER_H + BODY_TOP } });
     refs.rail = rail; refs.footer = footer;
-    // The rail is positioned absolutely, so it does not lengthen the page by itself. Without a minimum
-    // height, a short section in Section Focus let the footer run over the rail (seen in the viewer,
-    // build 1.0.3). The minimum is the rail's height with both elements shown plus a margin. It is
-    // shorter than every complete passage at every setting, so it only affects Section Focus.
     const railFull = comps.menu.height + 16 + comps.info.height;
     body.minHeight = BODY_TOP + railFull + RAIL_MARGIN;
   }
@@ -933,7 +846,6 @@ function buildOriginal(p: PassageSpec, x: number, y: number, comps: any) {
   const crumb = T('Home  ›  Topics  ›  ' + p.category + '  ›  ' + p.shortTitle, { size: 13, color: COL.muted });
   crumb.name = 'Breadcrumb';
   add(content, crumb);
-  // The column's section padding provides the space below the title.
   const col = buildColumn(p, 'O', comps.figure, refs);
   add(content, col);
   const right = Fr('Related information column', { dir: 'VERTICAL', pad: [24, 30, 24, 30], w: 300, fill: COL.oBg, stroke: COL.borderLight, sides: [0, 0, 0, 1] });
@@ -1026,11 +938,10 @@ function buildPause(x: number, y: number) {
   return f;
 }
 
-// --------------------------------------------------------------- checks ---
 interface CheckResult { name: string; ok: boolean; detail: string }
 const CHECKS: CheckResult[] = [];
-let PLAN_BLOCKED = false;          // the Figma plan refused multi-action or conditional interactions
-const NAV_FALLBACK: string[] = []; // layers that received a navigation-only interaction instead
+let PLAN_BLOCKED = false;
+const NAV_FALLBACK: string[] = [];
 function check(name: string, ok: boolean, detail = '') { CHECKS.push({ name, ok, detail }); }
 function contentList(frame: any) {
   const nodes = frame.findAll((n: any) => { const t = getTag(n); return t && (t.role === 'content' || t.role === 'figure'); });
@@ -1051,11 +962,9 @@ function runChecks(built: any) {
   const snap = snapshot();
   for (const p of PASSAGES) {
     const O = built[p.key + 'O'], F = built[p.key + 'F'], Cc = built[p.key + 'C'];
-    // 1. content parity
     const lo = contentList(O.frame), lf = contentList(F.frame), lc = contentList(Cc.frame);
     const same = (a: any[], b: any[]) => a.length === b.length && a.every((x, i) => x.value === b[i].value && x.kind === b[i].kind);
     check(p.code + ': passage content identical in O, F and C', same(lo, lf) && same(lo, lc), lo.length + ' content items each (title, headings, paragraphs, figure, caption, references)');
-    // 2. F and C start identically
     let diffs: string[] = [];
     lf.forEach((a: any, i: number) => {
       const b = lc[i];
@@ -1068,14 +977,12 @@ function runChecks(built: any) {
       if (ra.x !== rb.x || ra.y !== rb.y || ra.w !== rb.w || ra.h !== rb.h) diffs.push(a.kind + ' #' + a.seq + ' position F ' + JSON.stringify(ra) + ' C ' + JSON.stringify(rb));
     });
     check(p.code + ': F and the starting state of C have identical reading settings and layout', diffs.length === 0, diffs.length ? diffs.slice(0, 4).join('; ') : 'text size, line height, font, position and size of every content item match');
-    // optional elements at the start
     const optC = Cc.frame.findAll((n: any) => { const t = getTag(n); return t && t.role === 'optional'; });
     const visibleOpt = optC.filter((n: any) => n.visible).map((n: any) => getTag(n).el);
     const pathF = F.frame.findOne((n: any) => { const t = getTag(n); return t && t.role === 'locationPath'; });
     const pathC = Cc.frame.findOne((n: any) => { const t = getTag(n); return t && t.role === 'locationPath'; });
     check(p.code + ': optional elements start with the same visibility in F and C', visibleOpt.length === 0 && pathF.visible === true && pathC.visible === true && !Cc.refs.focusTop.visible && !Cc.refs.focusBottom.visible,
       'Location path shown. Site menu, related information and footer hidden. Section Focus off');
-    // 3. panel does not move the reading area; geometry across widths and elements
     const colRef = rel(Cc.refs.column, Cc.frame), titleRef = rel(Cc.refs.title, Cc.frame);
     setDefault('panelOpen', false); setDefault('panelClosed', true);
     const colClosed = rel(Cc.refs.column, Cc.frame), titleClosed = rel(Cc.refs.title, Cc.frame);
@@ -1102,7 +1009,6 @@ function runChecks(built: any) {
     }
     restore(snap);
     check(p.code + ': reading column stays centred and clear of the side areas at every width', geo.length === 0, geo.length ? geo.slice(0, 4).join('; ') : '3 widths x 4 element combinations checked');
-    // 4. extreme settings: text stays inside the column; page height
     let overflow: string[] = [];
     const extremes = [[16, 1.4, 'N'], [24, 2.0, 'N'], [24, 2.0, 'W'], [16, 1.4, 'W']];
     const heights: string[] = [];
@@ -1117,7 +1023,6 @@ function runChecks(built: any) {
     }
     restore(snap);
     check(p.code + ': text stays within the column at the extreme settings', overflow.length === 0, overflow.length ? overflow.slice(0, 3).join('; ') : heights.join(', '));
-    // 5. Section Focus states (static layout)
     const fails: string[] = [];
     for (let i = 1; i <= 5; i++) {
       setDefault('focusOn', true); setDefault('focusOff', false); setDefault('focusIndex', i);
@@ -1136,8 +1041,6 @@ function runChecks(built: any) {
     }
     restore(snap);
     check(p.code + ': Section Focus shows exactly one section with its location bar', fails.length === 0, fails.length ? fails.join('; ') : 'sections 1 to 5 (5 = references)');
-    // 5b. side elements stay above the footer: all page elements shown, every Section Focus state and
-    // the full passage, at the smallest and largest settings (short sections make the page shortest)
     const railFails: string[] = [];
     setDefault('el_menu', true); setDefault('el_info', true); setDefault('el_footer', true);
     for (const [s, r, wk] of [[16, 1.4, 'W'], [18, 1.6, 'M'], [24, 2.0, 'N']] as any) {
@@ -1156,7 +1059,6 @@ function runChecks(built: any) {
     }
     restore(snap);
     check(p.code + ': site menu and related information stay clear of the footer', railFails.length === 0, railFails.length ? railFails.slice(0, 3).join('; ') + (railFails.length > 3 ? ' (+' + (railFails.length - 3) + ' more)' : '') : '3 settings x (full passage + 5 sections), all elements shown');
-    // 6. line length estimate at the starting values
     const cpl = (fr: any) => {
       const paras = contentList(fr).filter((x: any) => x.kind === 'para').map((x: any) => x.node);
       let chars = 0, lines = 0;
@@ -1168,9 +1070,6 @@ function runChecks(built: any) {
   const after = snapshot();
   check('Variable defaults restored after the checks', JSON.stringify(after) === JSON.stringify(snap), '');
 }
-// Wording on participant screens: no description of a condition as better, easier or simplified,
-// and no build, version, development or variable information. Passage text is excluded, because it
-// is identical in every condition and contains ordinary words such as "fixed".
 const BANNED_WORDS = /\b(simplif\w*|original|fixed|customis\w*|customiz\w*|condition\w*|better|easier|easiest|improv\w*|enhanc\w*|optimi\w*|recommended|development|build|version|beta|debug|variable\w*|test\w*|placeholder)\b/i;
 function runWordingCheck(frames: any[]) {
   const hits: string[] = [];
@@ -1188,8 +1087,6 @@ function runWordingCheck(frames: any[]) {
   }
   check('Participant screens: no condition descriptions or technical wording outside the passage text', hits.length === 0, hits.length ? hits.slice(0, 4).join('; ') : n + ' interface and page-furniture text layers checked on ' + frames.length + ' frames');
 }
-// Figures: every label lies inside its drawing, and no two labels touch or overlap (6 units of
-// horizontal clearance). Added in build 1.0.3 after the viewer showed two touching labels.
 function runFigureCheck(figs: any[]) {
   const hits: string[] = [];
   let n = 0;
@@ -1207,7 +1104,6 @@ function runFigureCheck(figs: any[]) {
   check('Figures: labels stay inside each drawing and do not touch one another', hits.length === 0, hits.length ? hits.slice(0, 4).join('; ') : n + ' labels in ' + figs.length + ' figures checked');
 }
 
-// ------------------------------------------------------------- pages/build --
 async function preparePages() {
   const pages: any = {};
   for (const name of ['Read me', 'Prototype', 'Components']) {
@@ -1288,7 +1184,6 @@ async function main() {
   const pages = await preparePages();
   const coll = await prepareVariables();
 
-  // components
   await figma.setCurrentPageAsync(pages['Components']);
   const comps: any = {};
   const compPage = pages['Components'];
@@ -1303,7 +1198,6 @@ async function main() {
     perPassage[p.key] = { figure: putComp(figBuilders[p.topic]()), menu: putComp(buildSiteMenu(p)) };
   }
 
-  // prototype frames
   await figma.setCurrentPageAsync(pages['Prototype']);
   const proto = pages['Prototype'];
   const L = buildLauncher(0, 0);
@@ -1320,7 +1214,6 @@ async function main() {
     const c = buildSimplified(p, 'C', GRID_X * 2, y, comp); proto.appendChild(c.frame); built[p.key + 'C'] = c;
     const lab = T(p.code, { size: 40, weight: 'Semi Bold', color: COL.subtle }); proto.appendChild(lab); lab.x = -520; lab.y = y + 20;
   });
-  // launcher interactions
   for (const p of PASSAGES) {
     for (const m of ['O', 'F', 'C']) onClick(L.tiles[p.key + m], aDefaults(true).concat([navigateTo(built[p.key + m].frame)]));
   }
@@ -1328,7 +1221,6 @@ async function main() {
   onClick(L.util['pause'], [navigateTo(pause)]);
   onClick(L.util['back'], [back()]);
 
-  // apply interactions
   let nActions = 0, nApplied = 0;
   const countActions = (acts: any[]): number => acts.reduce((n, a) => n + 1 + (a.type === 'CONDITIONAL' ? a.conditionalBlocks.reduce((m: number, b: any) => m + countActions(b.actions), 0) : 0), 0);
   for (const r of PENDING_REACTIONS) {
@@ -1338,8 +1230,6 @@ async function main() {
       const msg = String(e);
       if (/current plan/i.test(msg)) {
         PLAN_BLOCKED = true;
-        // Keep simple navigation working (for example the start-screen tiles) so that the
-        // layouts can still be reviewed. Settings are not reset in this case.
         const navs = acts.filter((a: any) => a.type === 'NODE' && a.navigation === 'NAVIGATE');
         if (navs.length === 1) {
           try { await r.node.setReactionsAsync([{ trigger: { type: 'ON_CLICK' }, actions: [navs[0]] }]); NAV_FALLBACK.push(r.node.name); nActions += 1; nApplied++; continue; } catch (e2) { }
@@ -1348,12 +1238,10 @@ async function main() {
       WARN.push('interaction on ' + r.node.name + ' :: ' + msg);
     }
   }
-  // flows
   const flows: any[] = [{ nodeId: L.frame.id, name: 'Start screen' }];
   for (const p of PASSAGES) for (const m of ['O', 'F', 'C']) flows.push({ nodeId: built[p.key + m].frame.id, name: p.code + ' · ' + m });
   proto.flowStartingPoints = flows;
 
-  // checks and report
   runChecks(built);
   runWordingCheck(proto.children.filter((n: any) => n.type === 'FRAME'));
   runFigureCheck(PASSAGES.map(p => perPassage[p.key].figure));
