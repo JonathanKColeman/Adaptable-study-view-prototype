@@ -1,0 +1,13 @@
+{
+  "compilerOptions": {
+    "target": "ES2017",
+    "lib": ["es2017"],
+    "outFile": "../code.js",
+    "module": "none",
+    "strict": false,
+    "noImplicitAny": false,
+    "ignoreDeprecations": "6.0",
+    "removeComments": false
+  },
+  "files": ["content.ts", "main.ts"]
+}
